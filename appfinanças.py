@@ -30,13 +30,13 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-# 1. Estado Inicial Ajustado com os Contratos Reais
+# 1. Estado Inicial
 if 'income' not in st.session_state:
-    st.session_state.income = {'Salário DAEV': 1940.89, 'Salário TJSP': 2100.00, 'Last Mile': 1400.00, 'Tickets (VA/VR)': 1860.00}
+    st.session_state.income = {'Salário DAEV': 1940.89, 'Salário TJSP': 2100.00, 'Last Mile': 1400.00, 'Tickets (VA/VR) Mensal': 1860.00}
 if 'fixed' not in st.session_state:
     st.session_state.fixed = {'Casa': 700.00, 'Carro (Parcela)': 1150.00, 'Carro (Seguro)': 193.00, 'Saúde': 680.00, 'Luz': 300.00, 'Água': 80.00, 'Internet': 100.00, 'DAS': 90.00, 'Academia': 100.00}
 if 'variable' not in st.session_state:
-    st.session_state.variable = {'Alimentação': 1860.00, 'Deslocamento Moto': 113.00, 'Lazer': 0.00}
+    st.session_state.variable = {'Deslocamento Moto': 113.00, 'Lazer': 0.00}
 if 'debts' not in st.session_state:
     st.session_state.debts = [
         {'id': 1, 'credor': 'Visa Infinite', 'saldo': 2359.46, 'parcela': 2359.46, 'default_ativo': True},
@@ -46,23 +46,31 @@ if 'debts' not in st.session_state:
         {'id': 5, 'credor': 'BB Crédito Salário (10x)', 'saldo': 1382.70, 'parcela': 138.27, 'default_ativo': True},
         {'id': 6, 'credor': 'Nubank (Fatura/Parc)', 'saldo': 536.80, 'parcela': 536.80, 'default_ativo': True}
     ]
+if 'gastos_ticket' not in st.session_state:
+    # Histórico extraído dos seus comprovativos
+    st.session_state.gastos_ticket = [
+        {'local': 'EMPORIO REDEPAS', 'valor': 81.73},
+        {'local': 'SUPERMERCADINHO JOTAPE', 'valor': 60.36},
+        {'local': 'FRATELLI', 'valor': 54.50}
+    ]
 if 'caixa_guerra' not in st.session_state:
     st.session_state.caixa_guerra = 1001.58
-
 if 'pagos' not in st.session_state:
     st.session_state.pagos = {k: False for k in st.session_state.fixed.keys()}
 
 # 2. Motor Analítico
 renda_fiduciaria = sum(v for k, v in st.session_state.income.items() if 'Tickets' not in k)
-renda_restrita = st.session_state.income['Tickets (VA/VR)']
+renda_restrita = st.session_state.income['Tickets (VA/VR) Mensal']
 despesa_fixa = sum(st.session_state.fixed.values())
-alimentacao = st.session_state.variable['Alimentação']
+
+# Alimentação agora é calculada dinamicamente com base nos lançamentos da nova aba
+alimentacao = sum(g['valor'] for g in st.session_state.gastos_ticket)
 
 alim_via_beneficio = min(renda_restrita, alimentacao)
 saldo_tickets = renda_restrita - alim_via_beneficio
 alim_vazada_fiduciaria = alimentacao - alim_via_beneficio 
 
-despesa_variavel_fiduciaria = sum(v for k, v in st.session_state.variable.items() if k != 'Alimentação') + alim_vazada_fiduciaria
+despesa_variavel_fiduciaria = sum(v for k, v in st.session_state.variable.items()) + alim_vazada_fiduciaria
 
 divida_ativa = sum(d['parcela'] for d in st.session_state.debts if not d['default_ativo'])
 divida_suspensa = sum(d['parcela'] for d in st.session_state.debts if d['default_ativo'])
@@ -76,8 +84,9 @@ progresso_pagamento = total_pago / despesa_fixa if despesa_fixa > 0 else 0
 
 # 3. Interface Visual
 st.markdown("<h1 style='color: #E8ECF2;'>🛡️ Motor de Sobrevivência Financeira</h1>", unsafe_allow_html=True)
-tabs = st.tabs(["📊 Painel Tático", "✅ Execução", "💳 Dívidas", "🚫 Zona Default", "💰 Reserva", "⚙️ Ajustes"])
+tabs = st.tabs(["📊 Painel Tático", "🎟️ Gestão VA/VR", "✅ Execução", "💳 Dívidas", "🚫 Zona Default", "💰 Reserva", "⚙️ Ajustes"])
 
+# --- ABA 1: PAINEL TÁTICO ---
 with tabs[0]:
     st.markdown("<h3 style='color: #3FCFAD;'>💵 DINHEIRO REAL (Liquidez Fiduciária)</h3>", unsafe_allow_html=True)
     c1, c2, c3 = st.columns(3)
@@ -91,14 +100,43 @@ with tabs[0]:
     else:
         st.markdown(f"<div class='safe-box'>✔️ ESTÁVEL: Sobram R$ {resultado_livre:.2f} líquidos. Proteja-os.</div>", unsafe_allow_html=True)
 
-    st.markdown("<br><h3 style='color: #9D5BCA;'>🍔 BENEFÍCIOS (Tickets VA/VR)</h3>", unsafe_allow_html=True)
-    cb1, cb2, cb3 = st.columns(3)
-    cb1.markdown(f"""<div class="card-base card-purple"><div class="card-title">Saldo Tickets</div><div class="card-value val-purple">R$ {renda_restrita:,.2f}</div></div>""", unsafe_allow_html=True)
-    cb2.markdown(f"""<div class="card-base card-amber"><div class="card-title">Alimentação</div><div class="card-value val-amber">R$ {alimentacao:,.2f}</div></div>""", unsafe_allow_html=True)
-    cor_tk = "val-purple" if saldo_tickets >= 0 else "val-red"
-    cb3.markdown(f"""<div class="card-base card-purple"><div class="card-title">Restante</div><div class="card-value {cor_tk}">R$ {saldo_tickets:,.2f}</div></div>""", unsafe_allow_html=True)
+    if alim_vazada_fiduciaria > 0:
+        st.markdown(f"<br><div class='alert-box'>⚠️ SOBRECARGA ALIMENTAR: Os seus gastos excederam o limite do Ticket em R$ {alim_vazada_fiduciaria:.2f}. Este rombo está a ser pago com o seu dinheiro do banco.</div>", unsafe_allow_html=True)
 
+# --- ABA 2: GESTÃO VA/VR (NOVA ABA DE TICKETS) ---
 with tabs[1]:
+    st.markdown("<h3 style='color: #9D5BCA;'>🍔 Livro-Razão Alimentar (Tickets)</h3>", unsafe_allow_html=True)
+    cb1, cb2, cb3 = st.columns(3)
+    cb1.markdown(f"""<div class="card-base card-purple"><div class="card-title">Orçamento Ticket</div><div class="card-value val-purple">R$ {renda_restrita:,.2f}</div></div>""", unsafe_allow_html=True)
+    cb2.markdown(f"""<div class="card-base card-amber"><div class="card-title">Total Consumido</div><div class="card-value val-amber">R$ {alimentacao:,.2f}</div></div>""", unsafe_allow_html=True)
+    cor_tk = "val-purple" if saldo_tickets >= 0 else "val-red"
+    cb3.markdown(f"""<div class="card-base card-purple"><div class="card-title">Saldo Restante</div><div class="card-value {cor_tk}">R$ {saldo_tickets:,.2f}</div></div>""", unsafe_allow_html=True)
+    
+    st.markdown("#### 📝 Lançar Nova Despesa")
+    colA, colB, colC = st.columns([2, 1, 1])
+    with colA:
+        novo_local = st.text_input("Local da Compra (Ex: Mercado X)", key="input_local")
+    with colB:
+        novo_valor = st.number_input("Valor Gasto (R$)", min_value=0.0, step=10.0, key="input_valor")
+    with colC:
+        st.markdown("<br>", unsafe_allow_html=True)
+        if st.button("Adicionar Despesa", use_container_width=True):
+            if novo_local and novo_valor > 0:
+                st.session_state.gastos_ticket.append({'local': novo_local, 'valor': novo_valor})
+                st.rerun()
+
+    st.markdown("#### 🛒 Histórico de Compras")
+    for i, gasto in enumerate(st.session_state.gastos_ticket):
+        c_local, c_val, c_del = st.columns([3, 1, 1])
+        c_local.markdown(f"**{gasto['local']}**")
+        c_val.markdown(f"<span style='font-family: monospace; color: #E8A33D;'>R$ {gasto['valor']:,.2f}</span>", unsafe_allow_html=True)
+        if c_del.button("❌", key=f"del_{i}"):
+            st.session_state.gastos_ticket.pop(i)
+            st.rerun()
+        st.divider()
+
+# --- ABA 3: EXECUÇÃO ---
+with tabs[2]:
     st.markdown("### 📋 Bloco Intocável (Pagamentos)")
     c1, c2 = st.columns(2)
     c1.markdown(f"""<div class="card-base card-teal"><div class="card-title">Pago ✅</div><div class="card-value val-teal">R$ {total_pago:,.2f}</div></div>""", unsafe_allow_html=True)
@@ -112,18 +150,18 @@ with tabs[1]:
         with cc: st.session_state.pagos[k] = st.checkbox("Pagar", value=status, key=f"chk_{k}")
         st.divider()
 
-with tabs[2]:
+# --- ABA 4: DÍVIDAS ---
+with tabs[3]:
     st.markdown("### 💳 Monitorização do Passivo (Dívidas)")
     d_ativas = [d for d in st.session_state.debts if not d['default_ativo']]
     d_suspensas = [d for d in st.session_state.debts if d['default_ativo']]
-    
     st.markdown(f"<h4 style='color: #E1585C;'>🔴 A Pagar Este Mês - R$ {sum(d['parcela'] for d in d_ativas):,.2f}</h4>", unsafe_allow_html=True)
     for d in d_ativas: st.markdown(f"**{d['credor']}**: Parcela **R$ {d['parcela']:,.2f}** (Saldo Total: R$ {d['saldo']:,.2f})")
-        
     st.markdown(f"<br><h4 style='color: #8A97AA;'>⏸️ Em Default Estratégico - Bloqueado: R$ {sum(d['parcela'] for d in d_suspensas):,.2f}</h4>", unsafe_allow_html=True)
     for d in d_suspensas: st.markdown(f"<span style='color: #8A97AA;'>**{d['credor']}**: Parcela R$ {d['parcela']:,.2f} (Total Estimado: R$ {d['saldo']:,.2f})</span>", unsafe_allow_html=True)
 
-with tabs[3]:
+# --- ABA 5: ZONA DEFAULT ---
+with tabs[4]:
     st.markdown("### 🚫 Chaves de Inadimplência")
     for i, d in enumerate(st.session_state.debts):
         ca, cb, cc = st.columns([3, 2, 1])
@@ -132,7 +170,8 @@ with tabs[3]:
         with cc: st.session_state.debts[i]['default_ativo'] = not st.toggle("Pagar", value=not d['default_ativo'], key=f"tgl_d_{i}")
         st.divider()
 
-with tabs[4]:
+# --- ABA 6: RESERVA ---
+with tabs[5]:
     st.markdown("### 💰 Reserva Tática (Caixa de Guerra)")
     st.markdown(f"""<div class="card-base card-blue" style="text-align: center;"><div class="card-title">Saldo Blindado</div><div class="card-value val-blue" style="font-size: 40px;">R$ {st.session_state.caixa_guerra:,.2f}</div></div>""", unsafe_allow_html=True)
     if resultado_livre > 0:
@@ -140,15 +179,17 @@ with tabs[4]:
             st.session_state.caixa_guerra += resultado_livre
             st.success("Excedente transferido para o caixa de guerra!")
 
-with tabs[5]:
+# --- ABA 7: AJUSTES ---
+with tabs[6]:
     st.markdown("### ⚙️ Ajustes Manuais")
     c1, c2, c3 = st.columns(3)
     with c1:
-        st.markdown("<h5 style='color: #3FCFAD;'>Receitas</h5>", unsafe_allow_html=True)
+        st.markdown("<h5 style='color: #3FCFAD;'>Receitas Fixas</h5>", unsafe_allow_html=True)
         for k, v in st.session_state.income.items(): st.session_state.income[k] = st.number_input(k, value=float(v), step=100.0)
     with c2:
-        st.markdown("<h5 style='color: #E8A33D;'>Fixas</h5>", unsafe_allow_html=True)
+        st.markdown("<h5 style='color: #E8A33D;'>Despesas Fixas</h5>", unsafe_allow_html=True)
         for k, v in st.session_state.fixed.items(): st.session_state.fixed[k] = st.number_input(k, value=float(v), step=50.0)
+        if k not in st.session_state.pagos: st.session_state.pagos[k] = False
     with c3:
-        st.markdown("<h5 style='color: #8A97AA;'>Variáveis</h5>", unsafe_allow_html=True)
+        st.markdown("<h5 style='color: #8A97AA;'>Variáveis Fiduciárias</h5>", unsafe_allow_html=True)
         for k, v in st.session_state.variable.items(): st.session_state.variable[k] = st.number_input(k, value=float(v), step=50.0)
