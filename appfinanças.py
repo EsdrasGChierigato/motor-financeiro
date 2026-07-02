@@ -12,6 +12,7 @@ st.markdown("""
     .metric-container { background-color: #1E2530; border-radius: 8px; padding: 15px; border: 1px solid #2A3241; }
     .alert-box { background-color: rgba(225,88,92,0.1); border: 1px solid #E1585C; padding: 10px; border-radius: 5px; color: #E8ECF2; }
     .safe-box { background-color: rgba(63,207,173,0.1); border: 1px solid #3FCFAD; padding: 10px; border-radius: 5px; color: #E8ECF2; }
+    .pago-text { color: #8A97AA; text-decoration: line-through; }
     </style>
 """, unsafe_allow_html=True)
 
@@ -33,6 +34,10 @@ if 'debts' not in st.session_state:
 if 'caixa_guerra' not in st.session_state:
     st.session_state.caixa_guerra = 1001.58
 
+# Novo Estado: Controle de Pagamentos
+if 'pagos' not in st.session_state:
+    st.session_state.pagos = {k: False for k in st.session_state.fixed.keys()}
+
 # 2. Motor de Cálculo Analítico
 renda_fiduciaria = sum(v for k, v in st.session_state.income.items() if 'Tickets' not in k)
 renda_restrita = st.session_state.income['Tickets (VA/VR)']
@@ -52,10 +57,15 @@ divida_suspensa = sum(d['parcela'] for d in st.session_state.debts if d['default
 saida_total_fiduciaria = despesa_fixa + despesa_variavel_fiduciaria + divida_ativa
 resultado_livre = renda_fiduciaria - saida_total_fiduciaria
 
+# Cálculos do Checklist de Pagamentos
+total_pago = sum(st.session_state.fixed[k] for k, status in st.session_state.pagos.items() if status)
+total_pendente = despesa_fixa - total_pago
+progresso_pagamento = total_pago / despesa_fixa if despesa_fixa > 0 else 0
+
 # 3. Interface Principal
 st.title("🛡️ Motor de Sobrevivência Financeira")
 
-tabs = st.tabs(["Diagnóstico (Inputs)", "Painel Tático", "Zona de Default", "Caixa de Guerra"])
+tabs = st.tabs(["Diagnóstico (Inputs)", "Painel Tático", "Execução Mensal ✅", "Zona de Default", "Caixa de Guerra"])
 
 # --- ABA 1: DIAGNÓSTICO ---
 with tabs[0]:
@@ -70,6 +80,9 @@ with tabs[0]:
         st.subheader("Bloco Intocável (Fixas)")
         for k, v in st.session_state.fixed.items():
             st.session_state.fixed[k] = st.number_input(k, value=float(v), step=50.0)
+            # Sincroniza o dicionário de pagamentos caso uma nova conta seja adicionada
+            if k not in st.session_state.pagos:
+                st.session_state.pagos[k] = False
             
     with col3:
         st.subheader("Variáveis")
@@ -99,8 +112,38 @@ with tabs[1]:
     fig.update_layout(paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', font_color='#E8ECF2')
     st.plotly_chart(fig, use_container_width=True)
 
-# --- ABA 3: ZONA DE DEFAULT ---
+# --- ABA 3: EXECUÇÃO MENSAL (CHECKLIST) ---
 with tabs[2]:
+    st.markdown("### 📋 Controle de Obrigações (Bloco Intocável)")
+    st.write("Acompanhe o escoamento do seu capital fiduciário ao longo do mês.")
+    
+    c1, c2 = st.columns(2)
+    c1.metric("Total Pago", f"R$ {total_pago:,.2f}")
+    c2.metric("Pendente de Pagamento", f"R$ {total_pendente:,.2f}")
+    
+    st.progress(progresso_pagamento, text=f"Progresso de Quitação: {progresso_pagamento*100:.1f}%")
+    st.divider()
+
+    for k, v in st.session_state.fixed.items():
+        colA, colB, colC = st.columns([3, 1, 1])
+        status = st.session_state.pagos[k]
+        
+        with colA:
+            if status:
+                st.markdown(f"<span class='pago-text'>**{k}**</span>", unsafe_allow_html=True)
+            else:
+                st.write(f"**{k}**")
+        with colB:
+            if status:
+                st.markdown(f"<span class='pago-text'>R$ {v:,.2f}</span>", unsafe_allow_html=True)
+            else:
+                st.write(f"R$ {v:,.2f}")
+        with colC:
+            st.session_state.pagos[k] = st.checkbox("✅ Pago", value=status, key=f"chk_{k}")
+        st.divider()
+
+# --- ABA 4: ZONA DE DEFAULT ---
+with tabs[3]:
     st.markdown("### Controle de Inadimplência Estratégica")
     st.write("Desative a chave verde para suspender o pagamento de uma linha de crédito e proteger o fluxo de caixa.")
     
@@ -115,8 +158,8 @@ with tabs[2]:
             st.session_state.debts[i]['default_ativo'] = novo_status
         st.divider()
 
-# --- ABA 4: CAIXA DE GUERRA ---
-with tabs[3]:
+# --- ABA 5: CAIXA DE GUERRA ---
+with tabs[4]:
     st.markdown("### 🛡️ Conta Neutra (Reserva Tática)")
     st.metric("Saldo Acumulado Blindado", f"R$ {st.session_state.caixa_guerra:,.2f}")
     
@@ -125,5 +168,4 @@ with tabs[3]:
     if resultado_livre > 0:
         if st.button(f"Isolar R$ {resultado_livre:,.2f} no Caixa de Guerra"):
             st.session_state.caixa_guerra += resultado_livre
-            # Reseta os inputs para simular o fechamento do mês (simplificado)
             st.success(f"Operação executada! Caixa de Guerra atualizado para R$ {st.session_state.caixa_guerra:,.2f}")
